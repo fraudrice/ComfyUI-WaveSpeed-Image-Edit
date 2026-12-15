@@ -1,0 +1,59 @@
+name: Sync WaveSpeed models
+
+on:
+  schedule:
+    - cron: "23 6 * * 1" # Mondays at 06:23 UTC
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/sync-models.yml
+      - .github/scripts/propose-models.sh
+      - .github/actions/check-nodes/action.yml
+      - tools/sync_models.py
+      - tests/test_sync_models.py
+
+concurrency: sync-wavespeed-models
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main' && !github.event.repository.fork
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, SHA-256 support
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Check the catalog generator
+        run: python -m unittest discover -s tests -p 'test_sync_models.py'
+
+      - name: Fetch WaveSpeed schemas and compare editors
+        id: sync
+        env:
+          WAVESPEED_API_KEY: ${{ secrets.WAVESPEED_API_KEY }}
+        shell: bash
+        run: |
+          python tools/sync_models.py --bump-version | tee -a "$GITHUB_STEP_SUMMARY"
+          if ! git diff --quiet -- wavespeed_api/models.json; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Test the candidate catalog
+        if: steps.sync.outputs.changed == 'true' || github.event_name != 'schedule'
+        uses: ./.github/actions/check-nodes
+
+      - name: Propose the validated catalog for review
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/propose-models.sh
