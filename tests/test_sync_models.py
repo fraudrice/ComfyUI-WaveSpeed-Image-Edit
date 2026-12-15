@@ -90,6 +90,21 @@ class SyncTests(unittest.TestCase):
         self.assertIn("Removed (1) `studio/edit-8`", self.sync(self.masked, *editors[:-1]))
         self.assertNotIn("studio/edit-8", json.loads(self.path.read_text()))
 
+    def test_version_advances_once_per_catalog_change(self):
+        project = self.path.with_name("pyproject.toml")
+        project.write_text('[project]\nversion = "1.2.9"\n')
+        body = {"code": 200, "data": [self.model, self.masked]}
+        with redirect_stdout(io.StringIO()):
+            sync_models.update(body, self.path, project)
+            sync_models.update(body, self.path, project)
+        self.assertEqual(project.read_text(), '[project]\nversion = "1.2.10"\n')
+        original = self.path.read_bytes()
+        project.write_text('[project]\nversion = "unknown"\n')
+        body["data"].append(editor("studio/new"))
+        with self.assertRaises(ValueError), redirect_stdout(io.StringIO()):
+            sync_models.update(body, self.path, project)
+        self.assertEqual(self.path.read_bytes(), original)
+
 
 if __name__ == "__main__":
     unittest.main()

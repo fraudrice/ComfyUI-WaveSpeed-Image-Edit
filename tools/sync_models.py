@@ -84,7 +84,17 @@ def render(models: dict) -> str:
     return "{\n" + ",\n".join(blocks) + "\n}\n"
 
 
-def update(body: dict, destination: Path) -> None:
+def bump_patch(project: Path) -> None:
+    content = project.read_text(encoding="utf-8")
+    version = re.search(r'^version = "(\d+\.\d+\.)(\d+)"$', content, re.MULTILINE)
+    if not version:
+        raise ValueError("Expected a major.minor.patch project version in pyproject.toml.")
+    patch = str(int(version[2]) + 1)
+    project.write_text(content[: version.start(2)] + patch + content[version.end(2) :], encoding="utf-8")
+    print(f"Next Comfy Registry version: {version[1]}{patch}")
+
+
+def update(body: dict, destination: Path, project: Path | None = None) -> None:
     models = build_catalog(body)
     old = json.loads(destination.read_text(encoding="utf-8")) if destination.exists() else {}
     removed = old.keys() - models.keys()
@@ -101,12 +111,16 @@ def update(body: dict, destination: Path) -> None:
     for label, ids in [("Added", added), ("Changed", changed), ("Removed", removed)]:
         if ids:
             print(f"- {label} ({len(ids)}) " + ", ".join(f"`{mid}`" for mid in sorted(ids)))
-    destination.write_text(render(models), encoding="utf-8")
+    content = render(models)
+    if project is not None:
+        bump_patch(project)
+    destination.write_text(content, encoding="utf-8")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--from-file", type=Path, help="Read a saved response instead of contacting WaveSpeed.")
+    parser.add_argument("--bump-version", action="store_true", help="Increment the patch version on catalog changes.")
     args = parser.parse_args()
     if args.from_file:
         body = json.loads(args.from_file.read_text(encoding="utf-8"))
@@ -118,7 +132,7 @@ def main():
         req.add_unredirected_header("Authorization", f"Bearer {key}")
         with urlopen(req, timeout=60) as response:
             body = json.load(response)
-    update(body, DESTINATION)
+    update(body, DESTINATION, DESTINATION.parents[1] / "pyproject.toml" if args.bump_version else None)
 
 
 if __name__ == "__main__":
