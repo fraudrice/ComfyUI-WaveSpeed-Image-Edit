@@ -49,7 +49,7 @@ both selected and unselected pixels. Erasers such as `bria/eraser` can work with
 ## Nodes
 
 Find both nodes under **WaveSpeed Image Edit**. The [bundled catalog](wavespeed_api/models.json)
-contains 130 distinct endpoints. Twelve support both modes.
+is updated between releases. Version 0.1.0 includes 130 distinct endpoints, with 12 supporting both modes.
 
 | Node | Editors | Examples |
 | --- | ---: | --- |
@@ -61,10 +61,10 @@ contains 130 distinct endpoints. Twelve support both modes.
   followed by images from the extra sockets. One execution submits one edit.
 - **Seed and retries.** Set **control after generate** to **randomize** for a fresh request each run,
   or choose **fixed** to reuse ComfyUI's cached result while inputs stay unchanged. Changing the seed
-  triggers a new request on every editor. The 72 endpoints that declare `seed` also receive its value.
+  triggers a new request on every editor. Endpoints that declare `seed` also receive its value.
   Other models may produce different results for identical inputs.
-- **Safety.** Controls follow each endpoint's API schema. The bundled edit schemas expose no
-  adjustable safety parameters. Provider content policies still apply.
+- **Safety.** Controls appear when an endpoint exposes adjustable safety parameters.
+  Provider content policies still apply.
 - **Size.** When width and height are available, set both to zero for the model's default size
   or set both to explicit pixel dimensions. Some models offer aspect ratio and resolution instead.
 - **LoRAs.** For the `loras` field, use one public weights URL or path per line, optionally followed
@@ -88,15 +88,35 @@ and be billed. The node retries temporary polling errors and never automatically
 If submission fails, check [WaveSpeed History](https://wavespeed.ai/history) before trying again.
 See [WaveSpeed's retry guidance](https://wavespeed.ai/docs/submit-task).
 
-## Development
+## Catalog updates
 
-The catalog is a checked-in snapshot of WaveSpeed's published request schemas. To refresh it,
-set `WAVESPEED_API_KEY` and run the sync tool, or pass `--from-file` with a saved
-[List Models](https://wavespeed.ai/docs/list-models) response. Review the diff and any new
-model-specific limits before releasing.
+[Sync WaveSpeed models](https://github.com/fraudrice/ComfyUI-WaveSpeed-Image-Edit/actions/workflows/sync-models.yml)
+checks the [List Models API](https://wavespeed.ai/docs/list-models) every Monday at 06:23 UTC.
+Maintainers can also select **Run workflow** on `main`. This only reads schemas and never submits an edit.
+
+If the catalog changes, the workflow increments the patch version, tests every editor in ComfyUI
+and opens or updates one pull request on `automation/wavespeed-models`. Review the widget order,
+model limits and removals. A refresh that would remove more than 10% of editors stops for investigation.
+Unchanged catalogs produce no commit or release.
+
+Merging a catalog change into `main` starts [Publish catalog to Comfy Registry](https://github.com/fraudrice/ComfyUI-WaveSpeed-Image-Edit/actions/workflows/publish-catalog.yml).
+It tests the merged nodes again, checks the ZIP and uploads the version in `pyproject.toml`.
+The registry reviews uploads separately. Git installs can pull the change immediately.
+
+The workflows use two GitHub Actions secrets, `WAVESPEED_API_KEY` for discovery and
+`COMFY_REGISTRY_TOKEN` for publishing. GitHub supplies the token for repository updates.
+Enable **Allow GitHub Actions to create and approve pull requests** in **Settings → Actions → General**
+for automatic PRs. If disabled, the sync summary links to the branch so a maintainer can open the PR.
+
+### Local development
+
+Set `WAVESPEED_API_KEY` or pass `--from-file` with a saved List Models response.
+For a manual release, commit the generated `models.json` and `pyproject.toml` together.
+Omit `--bump-version` to inspect catalog changes without preparing a release.
 
 ```bash
-python tools/sync_models.py
+python -m unittest discover -s tests -p 'test_sync_models.py'
+python tools/sync_models.py --bump-version
 python tests/check_nodes.py /path/to/ComfyUI
 ```
 
